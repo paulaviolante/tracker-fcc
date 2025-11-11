@@ -1,8 +1,10 @@
-const express = require('express')
-const app = express()
-const cors = require('cors')
-require('dotenv').config()
+const express = require('express');
+const app = express();
+const cors = require('cors');
+require('dotenv').config();
 
+// Middleware
+app.use(cors());
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
 
@@ -11,21 +13,21 @@ app.get('/', (req, res) => {
   res.sendFile(__dirname + '/views/index.html');
 });
 
-
+// Almacenamiento en memoria (sin base de datos)
 const users = [];
 
 // Helper: generar un id simple (string)
 function generateId() {
-  return (Date.now().toString(36) + Math.random().toString(36).slice(2,8));
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
+// 1) POST /api/users  → crear usuario
 app.post('/api/users', (req, res) => {
   const username = req.body.username;
   if (!username) {
     return res.status(400).json({ error: 'username required' });
   }
 
-  // Crear usuario
   const newUser = {
     username,
     _id: generateId(),
@@ -33,28 +35,25 @@ app.post('/api/users', (req, res) => {
   };
   users.push(newUser);
 
-  // Respuesta: solo username y _id
   res.json({ username: newUser.username, _id: newUser._id });
 });
 
-/* 3) GET /api/users
-   Devuelve array con todos los usuarios en forma [{ username, _id }, ...] */
+// 2) GET /api/users → devuelve todos los usuarios
 app.get('/api/users', (req, res) => {
   const out = users.map(u => ({ username: u.username, _id: u._id }));
   res.json(out);
 });
 
-
+// 3) POST /api/users/:_id/exercises → agrega ejercicio
 app.post('/api/users/:_id/exercises', (req, res) => {
   const userId = req.params._id;
   const description = req.body.description;
   const duration = Number(req.body.duration);
   const dateStr = req.body.date;
 
-   const user = users.find(u => u._id === userId);
+  const user = users.find(u => u._id === userId);
   if (!user) return res.status(400).json({ error: 'User not found' });
 
-  // Validaciones básicas
   if (!description || !req.body.duration) {
     return res.status(400).json({ error: 'description and duration required' });
   }
@@ -62,7 +61,6 @@ app.post('/api/users/:_id/exercises', (req, res) => {
     return res.status(400).json({ error: 'duration must be a number' });
   }
 
-  // Parsear fecha
   let dateObj;
   if (!dateStr) {
     dateObj = new Date();
@@ -73,7 +71,6 @@ app.post('/api/users/:_id/exercises', (req, res) => {
     }
   }
 
-  // Crear el ejercicio y guardarlo (guardar date como Date internamente)
   const exercise = {
     description: description,
     duration: duration,
@@ -81,7 +78,6 @@ app.post('/api/users/:_id/exercises', (req, res) => {
   };
   user.log.push(exercise);
 
-  // Responder con objeto esperado: username, description, duration, date (toDateString), _id
   res.json({
     username: user.username,
     description: exercise.description,
@@ -91,6 +87,7 @@ app.post('/api/users/:_id/exercises', (req, res) => {
   });
 });
 
+// 4) GET /api/users/:_id/logs → lista ejercicios (con filtros)
 app.get('/api/users/:_id/logs', (req, res) => {
   const userId = req.params._id;
   const { from, to, limit } = req.query;
@@ -98,30 +95,25 @@ app.get('/api/users/:_id/logs', (req, res) => {
   const user = users.find(u => u._id === userId);
   if (!user) return res.status(400).json({ error: 'User not found' });
 
-  // Copiar y transformar log: cada item tendrá description, duration, dateString
-  let log = user.log.map(item => ({
-    description: item.description,
-    duration: item.duration,
-    date: item.date.toDateString()
-  }));
+  let log = user.log;
 
-  // Filtrar por from / to si vienen
+  // Filtros con los objetos Date originales
   if (from) {
     const fromDate = new Date(from);
     if (fromDate.toString() === 'Invalid Date') {
       return res.status(400).json({ error: 'Invalid from date' });
     }
-    log = log.filter(item => new Date(item.date) >= fromDate);
+    log = log.filter(item => item.date >= fromDate);
   }
+
   if (to) {
     const toDate = new Date(to);
     if (toDate.toString() === 'Invalid Date') {
       return res.status(400).json({ error: 'Invalid to date' });
     }
-    log = log.filter(item => new Date(item.date) <= toDate);
+    log = log.filter(item => item.date <= toDate);
   }
 
-  // Aplicar limit si viene
   if (limit) {
     const n = Number(limit);
     if (!isNaN(n) && n >= 0) {
@@ -129,18 +121,22 @@ app.get('/api/users/:_id/logs', (req, res) => {
     }
   }
 
+  // Convertir fechas a string solo al final
+  const formattedLog = log.map(item => ({
+    description: item.description,
+    duration: item.duration,
+    date: item.date.toDateString()
+  }));
+
   res.json({
     username: user.username,
-    count: log.length,
+    count: formattedLog.length,
     _id: user._id,
-    log: log
+    log: formattedLog
   });
 });
 
-
-
-
-
+// Servidor
 const port = process.env.PORT || 3000;
 app.listen(port, () => {
   console.log(`Server is running on port ${port}`);
